@@ -954,6 +954,7 @@ dependencies = [
  "anyhow",
  "corral-core",
  "hex",
+ "libc",
  "rcgen",
  "sha2",
  "tempfile",

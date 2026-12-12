@@ -12,6 +12,7 @@ anyhow.workspace = true
 thiserror.workspace = true
 sha2.workspace = true
 hex.workspace = true
+libc = "0.2"
 rcgen = { version = "0.14", features = ["pem", "x509-parser"] }
 time = "0.3"
 x509-parser = "0.18"
