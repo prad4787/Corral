@@ -14,7 +14,7 @@ use corral_core::fsutil::write_atomic;
 use corral_core::paths::Paths;
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose,
-    GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose, NameConstraints,
+    GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose, NameConstraints, PublicKeyData,
 };
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -61,6 +61,43 @@ fn pem_to_der(pem: &str) -> Result<Vec<u8>, TlsError> {
     Ok(p.contents)
 }
 
+/// Exclusive lock on the certificate directory, held until dropped. The app
+/// and the daemon both issue leaves; without this their key and certificate
+/// writes can interleave and leave a key that does not match its certificate.
+fn lock_dir(dir: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    std::fs::create_dir_all(dir)?;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(".lock"))?;
+    loop {
+        // SAFETY: `f` is an open file descriptor for the duration of the call.
+        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } == 0 {
+            return Ok(f);
+        }
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
+}
+
+/// Whether the PEM private key at `key` belongs to the PEM certificate `pem`.
+fn key_matches(pem: &str, key: &Path) -> bool {
+    let (Ok(der), Ok(key_pem)) = (pem_to_der(pem), std::fs::read_to_string(key)) else {
+        return false;
+    };
+    let (Ok((_, cert)), Ok(kp)) = (
+        x509_parser::parse_x509_certificate(&der),
+        KeyPair::from_pem(&key_pem),
+    ) else {
+        return false;
+    };
+    cert.public_key().subject_public_key.data.as_ref() == kp.der_bytes()
+}
+
 /// Seconds-since-epoch `not_after` and the issuer DN of a PEM certificate.
 fn inspect(pem: &str) -> Result<(i64, String, Vec<String>), TlsError> {
     let der = pem_to_der(pem)?;
@@ -100,6 +137,7 @@ impl LocalCa {
     /// was constrained to a different TLD.
     pub fn load_or_create(paths: &Paths, tld: &str) -> Result<Self, TlsError> {
         let dir = paths.certs_dir();
+        let _lock = lock_dir(&dir)?;
         if let Some(ca) = Self::load(&dir, tld)? {
             return Ok(ca);
         }
@@ -118,6 +156,9 @@ impl LocalCa {
             return Ok(None);
         };
         let stored_tld = std::fs::read_to_string(Self::tld_marker(dir)).unwrap_or_default();
+        if !key_matches(&cert_pem, &Self::key_path(dir)) {
+            return Ok(None);
+        }
         let (not_after, _, _) = inspect(&cert_pem)?;
         let expired =
             not_after - OffsetDateTime::now_utc().unix_timestamp() < RENEW_BEFORE_DAYS * 86_400;
@@ -208,11 +249,16 @@ impl LocalCa {
             });
         }
         let files = self.leaf_files(host);
-        if let (Ok(pem), true) = (std::fs::read_to_string(&files.cert), files.key.exists()) {
+        let _lock = lock_dir(&self.dir)?;
+        if let Ok(pem) = std::fs::read_to_string(&files.cert) {
             let (not_after, issuer, sans) = inspect(&pem)?;
             let fresh =
                 not_after - OffsetDateTime::now_utc().unix_timestamp() > RENEW_BEFORE_DAYS * 86_400;
-            if fresh && issuer == self.issuer_dn()? && sans.iter().any(|s| s == host) {
+            if fresh
+                && issuer == self.issuer_dn()?
+                && sans.iter().any(|s| s == host)
+                && key_matches(&pem, &files.key)
+            {
                 return Ok(files);
             }
         }
@@ -328,6 +374,39 @@ mod tests {
             std::fs::metadata(&f.cert).unwrap().modified().unwrap(),
             mtime
         );
+    }
+
+    #[test]
+    fn mismatched_leaf_key_is_reissued() {
+        let (_t, _p, ca) = ca();
+        let a = ca.ensure_leaf("a.test").unwrap();
+        let b = ca.ensure_leaf("b.test").unwrap();
+        // Simulate two writers interleaving: a's cert with b's key.
+        std::fs::copy(&b.key, &a.key).unwrap();
+        let pem = std::fs::read_to_string(&a.cert).unwrap();
+        assert!(!key_matches(&pem, &a.key));
+        ca.ensure_leaf("a.test").unwrap();
+        let pem = std::fs::read_to_string(&a.cert).unwrap();
+        assert!(key_matches(&pem, &a.key), "pair is repaired");
+    }
+
+    #[test]
+    fn concurrent_issuers_leave_a_matching_pair() {
+        let t = tempfile::tempdir().unwrap();
+        let p = Paths::at(t.path());
+        LocalCa::load_or_create(&p, "test").unwrap();
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let p = p.clone();
+                std::thread::spawn(move || {
+                    let ca = LocalCa::load_or_create(&p, "test").unwrap();
+                    ca.ensure_leaf("race.test").unwrap()
+                })
+            })
+            .collect();
+        let files: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        let pem = std::fs::read_to_string(&files[0].cert).unwrap();
+        assert!(key_matches(&pem, &files[0].key));
     }
 
     #[test]
