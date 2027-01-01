@@ -1468,9 +1468,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             }
             _ => {}
         });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone()).icon_as_template(true);
-    }
+    // Its own glyph: macOS draws only the alpha of a template image, so the
+    // filled app icon would be a solid block.
+    builder = builder
+        .icon(tauri::include_image!("icons/tray.png"))
+        .icon_as_template(true);
     builder.build(app)?;
     Ok(())
 }

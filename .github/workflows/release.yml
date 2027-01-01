@@ -4,7 +4,10 @@
 # secrets exist (Apple Developer Program): APPLE_CERTIFICATE (base64 .p12),
 # APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID,
 # APPLE_PASSWORD (app-specific password) and APPLE_TEAM_ID. Without them the
-# build is unsigned (users must right-click → Open the first time).
+# build is ad-hoc signed (users must allow it once in System Settings →
+# Privacy & Security → Open Anyway).
+#
+# A manual run builds the artifacts without publishing a release.
 name: Release
 
 on:
@@ -24,13 +27,6 @@ jobs:
           - { runner: macos-15, arch: arm64, rust: aarch64-apple-darwin }
           - { runner: macos-15-intel, arch: x86_64, rust: x86_64-apple-darwin }
     runs-on: ${{ matrix.target.runner }}
-    env:
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -49,12 +45,29 @@ jobs:
         working-directory: app
       - name: Build app (.app + .dmg)
         working-directory: app
-        run: pnpm tauri build --bundles app,dmg --target ${{ matrix.target.rust }}
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # Missing secrets arrive as empty strings, which Tauri would try to use.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!v}" ] || unset "$v"
+          done
+          pnpm tauri build --bundles app,dmg --target ${{ matrix.target.rust }}
+          codesign --verify --deep --strict ../target/${{ matrix.target.rust }}/release/bundle/macos/Corral.app
       - name: Build CLI
         run: cargo build --release -p corral-cli --target ${{ matrix.target.rust }}
       - name: Collect artifacts
         run: |
-          V="${GITHUB_REF_NAME#v}"
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$V" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match version $V (run scripts/bump-version.sh)" >&2
+            exit 1
+          fi
           A=${{ matrix.target.arch }}
           T=target/${{ matrix.target.rust }}/release
           mkdir -p out
@@ -67,6 +80,7 @@ jobs:
 
   publish:
     needs: build
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -105,7 +119,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cat > notes.md <<'EOF'
+          **Apple silicon:** `Corral-*-arm64.dmg` · **Intel:** `Corral-*-x86_64.dmg` · macOS 13 or later
+
+          These builds are not notarized by Apple yet. The first time, macOS blocks the app: open it once, then go to **System Settings → Privacy & Security → Open Anyway**. `SHA256SUMS` lists the checksum of every file.
+          EOF
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "${{ github.repository }}" \
             --title "Corral ${GITHUB_REF_NAME#v}" \
-            --generate-notes
+            --notes-file notes.md --generate-notes
