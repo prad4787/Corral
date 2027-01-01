@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "corral-app"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "corral-core",
@@ -784,7 +784,7 @@ dependencies = [
 
 [[package]]
 name = "corral-cli"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "corral-core"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "corral-dns"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "hickory-proto",
@@ -831,7 +831,7 @@ dependencies = [
 
 [[package]]
 name = "corral-dumps"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "corral-engine"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "corral-core",
@@ -865,7 +865,7 @@ dependencies = [
 
 [[package]]
 name = "corral-fetch"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "flate2",
@@ -882,7 +882,7 @@ dependencies = [
 
 [[package]]
 name = "corral-mail"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "mail-parser",
@@ -895,7 +895,7 @@ dependencies = [
 
 [[package]]
 name = "corral-proxy"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "corral-core",
  "serde",
@@ -905,7 +905,7 @@ dependencies = [
 
 [[package]]
 name = "corral-services"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "corral-core",
@@ -921,7 +921,7 @@ dependencies = [
 
 [[package]]
 name = "corral-supervisor"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -934,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "corral-system"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "corral-core",
@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "corral-tls"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "corral-core",

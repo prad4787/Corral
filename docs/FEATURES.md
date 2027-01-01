@@ -72,6 +72,9 @@ start/stop/restart, autostart, live logs, and a "copy env vars" button
 | 3.9 | MinIO | AGPL-3.0 | Single binary, download only | 3 |
 | 3.10 | Laravel Reverb | MIT | Runs `php artisan reverb:start` for a chosen site | 3 |
 | 3.11 | Database GUI | Adminer (Apache-2) | Served as a built-in `adminer.test` site | 3 |
+| 3.12 | Backup and restore | uses each server's own tools | SQL, gzip and `pg_dump` formats, Valkey RDB. MongoDB needs its database tools | 3 |
+| 3.13 | Admin passwords and connection details | built in | MySQL, PostgreSQL and Valkey; stored in a `0600` file | 3 |
+| 3.14 | phpMyAdmin, pgweb, Redis Commander | GPL-2.0, MIT, MIT | Downloaded on demand, each on its own `.test` address | 3 |
 
 ## 4. Developer tools (paid in the reference app, free here)
 
