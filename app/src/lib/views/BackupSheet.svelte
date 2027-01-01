@@ -195,7 +195,10 @@
     {#if file && opts.per_database}
       <p class="hint" class:warn={replacing}>
         {#if target === ALL}
-          For backups of all databases. Each database in the file is created or updated.
+          For backups of all databases.
+          {service.kind === "postgres"
+            ? "A database that is also in the backup is replaced completely."
+            : "Each database in the file is created, or its tables are replaced."}
         {:else if replacing}
           Tables in “{targetDb}” that are also in the backup are replaced.
         {:else if targetDb}

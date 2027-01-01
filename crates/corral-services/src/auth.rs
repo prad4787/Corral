@@ -70,6 +70,12 @@ fn store_password(paths: &Paths, name: &str, pw: Option<&str>) -> anyhow::Result
     Ok(())
 }
 
+/// Delete the stored password of an instance whose data is gone: a fresh
+/// data directory starts without one.
+pub(crate) fn forget_password(paths: &Paths, name: &str) -> anyhow::Result<()> {
+    store_password(paths, name, None)
+}
+
 /// Restrict a generated config that may contain a password.
 pub(crate) fn make_private(path: &std::path::Path) -> std::io::Result<()> {
     if path.exists() {

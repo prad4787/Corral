@@ -88,12 +88,12 @@ pub fn spec(paths: &Paths, name: &str, inst: &Instance) -> Spec {
 const SIGINT: i32 = 2;
 
 /// Quote an identifier ("…") for PostgreSQL.
-fn ident(v: &str) -> String {
+pub(crate) fn ident(v: &str) -> String {
     format!("\"{}\"", v.replace('"', "\"\""))
 }
 
 /// Quote a string literal for PostgreSQL (standard_conforming_strings on).
-fn lit(v: &str) -> String {
+pub(crate) fn lit(v: &str) -> String {
     format!("'{}'", v.replace('\'', "''"))
 }
 

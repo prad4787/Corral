@@ -401,9 +401,21 @@ pub async fn add(
         bail!("port {port} is already in use on 127.0.0.1; pass --port");
     }
     install(paths, release).await?;
+    forget_stale_password(paths, &name)?;
     prepare(paths, &name, &inst).await?;
     file.save(paths)?;
     Ok((name, inst))
+}
+
+/// Drop a password left behind by an earlier instance of this name, unless
+/// that instance's data was kept (its accounts still use the password).
+fn forget_stale_password(paths: &Paths, name: &str) -> anyhow::Result<()> {
+    let data = store::data_dir(paths, name);
+    let kept = data.exists() && std::fs::read_dir(&data)?.next().is_some();
+    if !kept {
+        auth::forget_password(paths, name)?;
+    }
+    Ok(())
 }
 
 /// What [`uninstall`] removed, for the UI.
@@ -475,6 +487,7 @@ pub async fn uninstall(paths: &Paths, name: &str, delete_data: bool) -> anyhow::
             std::fs::remove_dir_all(&data)?;
             out.data = true;
         }
+        auth::forget_password(paths, name)?;
     }
     write_shims(paths, &file)?;
     Ok(out)
@@ -492,6 +505,7 @@ pub fn remove(paths: &Paths, name: &str, delete_data: bool) -> anyhow::Result<()
         if data.exists() {
             std::fs::remove_dir_all(&data)?;
         }
+        auth::forget_password(paths, name)?;
     }
     write_shims(paths, &file)?;
     Ok(())
@@ -523,6 +537,8 @@ mod tests {
             std::fs::create_dir_all(store::data_dir(&p, n)).unwrap();
             std::fs::write(store::data_dir(&p, n).join("ibdata1"), "x").unwrap();
             std::fs::write(p.logs_dir().join(format!("service-{n}.err.log")), "x").unwrap();
+            std::fs::create_dir_all(auth::secrets_dir(&p)).unwrap();
+            std::fs::write(auth::secret_file(&p, n), "hunter2hunter2").unwrap();
         }
         f.save(&p).unwrap();
         let dist = store::dist_dir(&p, Kind::Mysql, "8.4.11");
@@ -532,6 +548,10 @@ mod tests {
         assert!(r.data && !r.runtime && r.logs == 1, "{r:?}");
         assert!(dist.exists(), "db2 still uses the runtime");
         assert!(!store::data_dir(&p, "db1").exists());
+        assert!(
+            auth::password(&p, "db1").is_none(),
+            "password goes with the data"
+        );
 
         let r = uninstall(&p, "db2", false).await.unwrap();
         assert!(r.runtime && !r.data, "{r:?}");
@@ -541,5 +561,12 @@ mod tests {
             "data kept when not asked to delete"
         );
         assert!(ServicesFile::load(&p).unwrap().instances.is_empty());
+
+        // The kept data still needs its password, also when added again.
+        forget_stale_password(&p, "db2").unwrap();
+        assert!(auth::password(&p, "db2").is_some());
+        std::fs::remove_dir_all(store::data_dir(&p, "db2")).unwrap();
+        forget_stale_password(&p, "db2").unwrap();
+        assert!(auth::password(&p, "db2").is_none());
     }
 }
